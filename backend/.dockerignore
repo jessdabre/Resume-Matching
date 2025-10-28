@@ -1,0 +1,25 @@
+## **FILE 4: backend/.dockerignore**
+```
+# Backend Docker Ignore
+# File: backend/.dockerignore
+
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+venv/
+env/
+ENV/
+.env
+.git/
+.gitignore
+*.log
+.DS_Store
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+```
+
+---

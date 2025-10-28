@@ -1,0 +1,68 @@
+# Docker Compose Configuration
+# File: docker-compose.yml
+# Run: docker-compose up -d
+
+version: '3.8'
+
+services:
+  # Backend Service
+  backend:
+    build: ./backend
+    container_name: resume-matcher-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8000
+      - ALLOWED_ORIGINS=http://localhost:3000,http://frontend:3000
+    volumes:
+      - ./backend:/app
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Frontend Service
+  frontend:
+    build: ./frontend
+    container_name: resume-matcher-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - REACT_APP_API_URL=http://localhost:8000
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    command: npm start
+    depends_on:
+      - backend
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+
+  # Optional: PostgreSQL Database
+  # Uncomment for production with database
+  # db:
+  #   image: postgres:15-alpine
+  #   container_name: resume-matcher-db
+  #   environment:
+  #     POSTGRES_USER: resume_user
+  #     POSTGRES_PASSWORD: resume_pass
+  #     POSTGRES_DB: resume_matcher
+  #   ports:
+  #     - "5432:5432"
+  #   volumes:
+  #     - postgres_data:/var/lib/postgresql/data
+
+  # Optional: Redis for caching
+  # redis:
+  #   image: redis:7-alpine
+  #   container_name: resume-matcher-redis
+  #   ports:
+  #     - "6379:6379"
+
+volumes:
+  postgres_data:
