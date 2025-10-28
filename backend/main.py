@@ -1,9 +1,4 @@
-"""
-FastAPI Backend for Resume-Job Matcher
-File: backend/main.py
-"""
-
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, File, UploadFile, Form
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Optional
@@ -13,6 +8,8 @@ from sklearn.metrics.pairwise import cosine_similarity
 import numpy as np
 import re
 from collections import Counter
+import PyPDF2
+from io import BytesIO
 
 app = FastAPI(title="Resume Job Matcher API")
 
@@ -102,6 +99,17 @@ EDUCATION_KEYWORDS = [
     'university', 'college', 'graduate', 'undergraduate',
     'certification', 'certified', 'diploma'
 ]
+
+def extract_text_from_pdf(file_content: bytes) -> str:
+    """Extract text from PDF file"""
+    try:
+        pdf_reader = PyPDF2.PdfReader(BytesIO(file_content))
+        text = ""
+        for page in pdf_reader.pages:
+            text += page.extract_text() + "\n"
+        return text.strip()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to parse PDF: {str(e)}")
 
 def extract_skills(text: str, skill_list: List[str]) -> List[str]:
     """Extract skills from text using regex matching"""
@@ -256,7 +264,8 @@ async def root():
         "message": "Resume Job Matcher API",
         "version": "1.0.0",
         "endpoints": {
-            "/analyze": "POST - Analyze resume against job descriptions",
+            "/analyze": "POST - Analyze resume (text) against job descriptions",
+            "/analyze-pdf": "POST - Analyze resume (PDF) against job descriptions",
             "/health": "GET - Health check"
         }
     }
@@ -310,6 +319,66 @@ async def analyze_resume(request: AnalysisRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
 
-if __name__ == "__main__":
+@app.post("/analyze-pdf", response_model=AnalysisResponse)
+async def analyze_resume_pdf(
+    resume_file: UploadFile = File(...),
+    jobs_json: str = Form(...)
+):
+    """
+    Analyze PDF resume against multiple job descriptions
+    
+    Parameters:
+    - resume_file: PDF file upload
+    - jobs_json: JSON string of job descriptions
+    """
+    
+    # Validate file type
+    if not resume_file.filename.endswith('.pdf'):
+        raise HTTPException(status_code=400, detail="Only PDF files are accepted")
+    
+    try:
+        # Read and extract text from PDF
+        pdf_content = await resume_file.read()
+        resume_text = extract_text_from_pdf(pdf_content)
+        
+        if not resume_text.strip():
+            raise HTTPException(status_code=400, detail="Could not extract text from PDF")
+        
+        # Parse jobs JSON
+        import json
+        jobs_data = json.loads(jobs_json)
+        jobs = [JobDescription(**job) for job in jobs_data]
+        
+        if not jobs:
+            raise HTTPException(status_code=400, detail="At least one job description required")
+        
+        # Extract resume skills
+        resume_skills = SkillMatch(
+            technical=extract_skills(resume_text, TECHNICAL_SKILLS),
+            soft=extract_skills(resume_text, SOFT_SKILLS),
+            education=extract_skills(resume_text, EDUCATION_KEYWORDS)
+        )
+        
+        # Analyze each job
+        matches = []
+        for job in jobs:
+            if job.content.strip():
+                match = analyze_match(resume_text, job)
+                matches.append(match)
+        
+        # Sort by score (descending)
+        matches.sort(key=lambda x: x.score, reverse=True)
+        
+        return AnalysisResponse(
+            matches=matches[:3],
+            resumeSkills=resume_skills
+        )
+        
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid JSON in jobs_json field")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
+
+if __name__ == "_main_":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000)

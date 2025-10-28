@@ -1,8 +1,3 @@
-/**
- * Resume Job Matcher - Frontend
- * File: frontend/src/App.js
- */
-
 import React, { useState } from 'react';
 import axios from 'axios';
 import { 
@@ -15,34 +10,58 @@ const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
 
 function App() {
   const [resume, setResume] = useState('');
+  const [resumeFile, setResumeFile] = useState(null);
   const [jobs, setJobs] = useState(['', '', '', '', '']);
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [uploadedFileName, setUploadedFileName] = useState('');
+  const [fileType, setFileType] = useState(''); // 'text' or 'pdf'
 
   const handleFileUpload = (e) => {
     const file = e.target.files[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      setResume(event.target.result);
+    const fileName = file.name.toLowerCase();
+    
+    // Check if it's a PDF
+    if (fileName.endsWith('.pdf')) {
+      setResumeFile(file);
+      setResume(''); // Clear text input
       setUploadedFileName(file.name);
+      setFileType('pdf');
       setError('');
-    };
-    reader.onerror = () => {
-      setError('Failed to read file. Please try again.');
-    };
-    reader.readAsText(file);
+      return;
+    }
+
+    // Handle text files (.txt, .md)
+    if (fileName.endsWith('.txt') || fileName.endsWith('.md')) {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        setResume(event.target.result);
+        setResumeFile(null);
+        setUploadedFileName(file.name);
+        setFileType('text');
+        setError('');
+      };
+      reader.onerror = () => {
+        setError('Failed to read file. Please try again.');
+      };
+      reader.readAsText(file);
+      return;
+    }
+
+    setError('Please upload a PDF, TXT, or MD file');
   };
 
   const clearAllData = () => {
     if (window.confirm('Are you sure you want to clear all data?')) {
       setResume('');
+      setResumeFile(null);
       setJobs(['', '', '', '', '']);
       setResults(null);
       setUploadedFileName('');
+      setFileType('');
       setError('');
     }
   };
@@ -50,7 +69,8 @@ function App() {
   const analyzeMatches = async () => {
     setError('');
     
-    if (!resume.trim()) {
+    // Check if resume is provided (either text or file)
+    if (!resume.trim() && !resumeFile) {
       setError('Please enter your resume or upload a file');
       return;
     }
@@ -71,11 +91,26 @@ function App() {
         title: extractJobTitle(job)
       }));
 
-      // Call backend API
-      const response = await axios.post(`${API_URL}/analyze`, {
-        resume: resume,
-        jobs: jobDescriptions
-      });
+      let response;
+
+      // If PDF file, use multipart/form-data
+      if (resumeFile && fileType === 'pdf') {
+        const formData = new FormData();
+        formData.append('resume_file', resumeFile);
+        formData.append('jobs_json', JSON.stringify(jobDescriptions));
+
+        response = await axios.post(`${API_URL}/analyze-pdf`, formData, {
+          headers: {
+            'Content-Type': 'multipart/form-data',
+          },
+        });
+      } else {
+        // Use text-based endpoint
+        response = await axios.post(`${API_URL}/analyze`, {
+          resume: resume,
+          jobs: jobDescriptions
+        });
+      }
 
       setResults(response.data);
       setLoading(false);
@@ -113,6 +148,7 @@ function App() {
     const reportData = {
       generatedAt: new Date().toISOString(),
       resumeFileName: uploadedFileName || 'Pasted Resume',
+      fileType: fileType,
       ...results
     };
 
@@ -162,7 +198,7 @@ function App() {
               <FileText className="w-6 h-6 mr-2 text-indigo-600" />
               Your Information
             </h2>
-            {(resume || jobs.some(j => j)) && (
+            {(resume || resumeFile || jobs.some(j => j)) && (
               <button
                 onClick={clearAllData}
                 className="flex items-center gap-2 px-4 py-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
@@ -179,28 +215,64 @@ function App() {
               📄 Your Resume
             </label>
             <div className="space-y-4">
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-4 flex-wrap">
                 <label className="flex items-center gap-2 px-4 py-2 bg-indigo-100 text-indigo-700 rounded-lg cursor-pointer hover:bg-indigo-200 transition-colors">
                   <Upload className="w-5 h-5" />
-                  Upload File
+                  Upload PDF or Text
                   <input
                     type="file"
-                    accept=".txt,.md"
+                    accept=".pdf,.txt,.md"
                     onChange={handleFileUpload}
                     className="hidden"
                   />
                 </label>
                 {uploadedFileName && (
-                  <span className="text-sm text-gray-600">📎 {uploadedFileName}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-gray-600">
+                      📎 {uploadedFileName}
+                    </span>
+                    {fileType === 'pdf' && (
+                      <span className="px-2 py-1 bg-red-100 text-red-700 text-xs rounded-full font-medium">
+                        PDF
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
-              <textarea
-                value={resume}
-                onChange={(e) => setResume(e.target.value)}
-                rows={8}
-                placeholder="Paste your resume here... Include skills, experience, education, and qualifications."
-                className="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:border-indigo-500 focus:outline-none transition-colors resize-none"
-              />
+              
+              {!resumeFile && (
+                <textarea
+                  value={resume}
+                  onChange={(e) => setResume(e.target.value)}
+                  rows={8}
+                  placeholder="Paste your resume here... Include skills, experience, education, and qualifications."
+                  className="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:border-indigo-500 focus:outline-none transition-colors resize-none"
+                />
+              )}
+              
+              {resumeFile && (
+                <div className="p-4 bg-indigo-50 border-2 border-indigo-200 rounded-lg">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <FileText className="w-8 h-8 text-indigo-600" />
+                      <div>
+                        <p className="font-medium text-gray-800">{uploadedFileName}</p>
+                        <p className="text-sm text-gray-600">PDF file ready for analysis</p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setResumeFile(null);
+                        setUploadedFileName('');
+                        setFileType('');
+                      }}
+                      className="text-red-600 hover:text-red-800"
+                    >
+                      <XCircle className="w-6 h-6" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -211,17 +283,17 @@ function App() {
             </label>
             <div className="space-y-3">
               {jobs.map((job, idx) => (
-                <input
+                <textarea
                   key={idx}
-                  type="text"
                   value={job}
                   onChange={(e) => {
                     const newJobs = [...jobs];
                     newJobs[idx] = e.target.value;
                     setJobs(newJobs);
                   }}
+                  rows={3}
                   placeholder={`Job ${idx + 1}: Paste full job description here...`}
-                  className="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:border-indigo-500 focus:outline-none transition-colors"
+                  className="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:border-indigo-500 focus:outline-none transition-colors resize-none"
                 />
               ))}
             </div>
